@@ -32,25 +32,128 @@ const state = {
   capturedRequests: [],
 };
 
-const CAPTURED_REQUESTS_KEY = "capturedRequests";
+const DOWNLOAD_STATE_KEY = "downloadState";
 
-// Restore captured requests that were persisted before the service worker last shut down.
-if (chrome.storage.session) {
-  chrome.storage.session.get(CAPTURED_REQUESTS_KEY).then((result) => {
-    const stored = result?.[CAPTURED_REQUESTS_KEY];
-    if (Array.isArray(stored)) {
-      for (const r of stored) {
-        if (r && typeof r.tabId === "number" && typeof r.url === "string" && typeof r.baseUrl === "string") {
-          const exists = state.capturedRequests.some(
-            (c) => c.tabId === r.tabId && c.baseUrl === r.baseUrl
-          );
-          if (!exists) state.capturedRequests.push(r);
-        }
+/**
+ * Fields of `state` that are serializable to chrome.storage.session.
+ * Sets are stored as arrays and rehydrated on restore.
+ */
+function serializeState(/** @type {typeof state} */ s) {
+  return {
+    isDownloading: s.isDownloading,
+    mode: s.mode,
+    bookTitle: s.bookTitle,
+    kebabTitle: s.kebabTitle,
+    fileCount: s.fileCount,
+    tabId: s.tabId,
+    currentPercent: s.currentPercent,
+    expectedDuration: s.expectedDuration,
+    nextRuleId: s.nextRuleId,
+    downloadedUrls: Array.from(s.downloadedUrls),
+    pendingUrls: Array.from(s.pendingUrls),
+    spineData: s.spineData,
+    spineByPartId: s.spineByPartId,
+    spineWithTimes: s.spineWithTimes,
+    missingFiles: s.missingFiles,
+    capturedRequests: s.capturedRequests,
+  };
+}
+
+/**
+ * Reapply persisted state into the live `state` object.
+ */
+function restoreState(/** @type {any} */ stored) {
+  const src = /** @type {any} */ (stored);
+  if (!src || typeof src !== "object") return;
+
+  if (typeof src.isDownloading === "boolean") state.isDownloading = src.isDownloading;
+  if (typeof src.mode === "string") state.mode = src.mode;
+  if (typeof src.bookTitle === "string") state.bookTitle = src.bookTitle;
+  if (typeof src.kebabTitle === "string") state.kebabTitle = src.kebabTitle;
+  if (typeof src.fileCount === "number") state.fileCount = src.fileCount;
+  if (typeof src.tabId === "number") state.tabId = src.tabId;
+  if (typeof src.currentPercent === "number") state.currentPercent = src.currentPercent;
+  if (typeof src.expectedDuration === "string") state.expectedDuration = src.expectedDuration;
+  if (typeof src.nextRuleId === "number") state.nextRuleId = src.nextRuleId;
+  if (Array.isArray(src.downloadedUrls)) state.downloadedUrls = new Set(src.downloadedUrls);
+  if (Array.isArray(src.pendingUrls)) state.pendingUrls = new Set(src.pendingUrls);
+  if (Array.isArray(src.spineData)) state.spineData = src.spineData;
+  if (src.spineByPartId && typeof src.spineByPartId === "object" && !Array.isArray(src.spineByPartId)) state.spineByPartId = src.spineByPartId;
+  if (Array.isArray(src.spineWithTimes)) state.spineWithTimes = src.spineWithTimes;
+  if (Array.isArray(src.missingFiles)) state.missingFiles = src.missingFiles;
+
+  if (Array.isArray(src.capturedRequests)) {
+    for (const r of src.capturedRequests) {
+      if (r && typeof r.tabId === "number" && typeof r.url === "string" && typeof r.baseUrl === "string") {
+        const exists = state.capturedRequests.some(
+          (c) => c.tabId === r.tabId && c.baseUrl === r.baseUrl
+        );
+        if (!exists) state.capturedRequests.push(r);
       }
-      console.log("[libby-fetch] Restored", state.capturedRequests.length, "captured request(s)");
     }
+  }
+
+  console.log(
+    "[libby-fetch] Restored download state: downloading=", state.isDownloading,
+    ", files=", state.fileCount,
+    ", captured=", state.capturedRequests.length
+  );
+}
+
+/**
+ * Persist the full download state so it survives service worker restarts.
+ * Uses chrome.storage.session because in-progress state should not outlive the
+ * browser session.
+ */
+function persistState() {
+  if (!chrome.storage.session) return;
+  const snapshot = serializeState(state);
+  chrome.storage.session.set({ [DOWNLOAD_STATE_KEY]: snapshot })
+    .then(() => {
+      // Recompute badge from restored state so the icon never disagrees
+      // with what the popup will show.
+      updateBadge();
+    })
+    .catch((err) => {
+      console.error("[libby-fetch] Failed to persist download state:", err);
+    });
+}
+
+/**
+ * Reconcile state.nextRuleId against the rules Chrome has already persisted.
+ * DeclarativeNetRequest rules survive service-worker restarts, but
+ * state.nextRuleId is in-memory (and may be saved a step behind), so on
+ * resume the two can drift, causing updateDynamicRules to reject new rules
+ * with colliding IDs. Call on worker startup after restoring state.
+ */
+async function reconcileNextRuleId() {
+  try {
+    const rules = await chrome.declarativeNetRequest.getDynamicRules();
+    let maxId = 0;
+    for (const r of rules) {
+      if (typeof r.id === "number" && r.id > maxId) maxId = r.id;
+    }
+    state.nextRuleId = maxId + 1;
+    if (maxId > 0) {
+      console.log("[libby-fetch] Reconciled next rule id to", state.nextRuleId, "(existing rules:", maxId, ")");
+    }
+  } catch (err) {
+    console.error("[libby-fetch] Failed to reconcile rule ids:", err);
+  }
+}
+
+// Restore persisted download state before anything else can query it.
+if (chrome.storage.session) {
+  chrome.storage.session.get(DOWNLOAD_STATE_KEY).then((result) => {
+    restoreState(result?.[DOWNLOAD_STATE_KEY]);
+    // Reconcile the badge with restored state so the icon never disagrees
+    // with what the popup will show.
+    updateBadge();
+    // Re-sync the rule-id counter against Chrome's persisted rules so
+    // future blockUrl() calls don't collide on IDs.
+    reconcileNextRuleId();
   }).catch((err) => {
-    console.error("[libby-fetch] Failed to restore captured requests:", err);
+    console.error("[libby-fetch] Failed to restore download state:", err);
   });
 }
 
@@ -183,10 +286,7 @@ function isAudioUrl(url) {
  * Persist captured requests so they survive service worker restarts.
  */
 function persistCapturedRequests() {
-  if (!chrome.storage.session) return;
-  chrome.storage.session.set({ [CAPTURED_REQUESTS_KEY]: state.capturedRequests }).catch((err) => {
-    console.error("[libby-fetch] Failed to persist captured requests:", err);
-  });
+  persistState();
 }
 
 /**
@@ -406,6 +506,7 @@ function verifyAndReport() {
  */
 function completeDownload() {
   state.isDownloading = false;
+  persistState();
   clearBlockRules();
   verifyAndReport();
   notifyProgress();
@@ -431,6 +532,7 @@ function handleAudioRequest(url, baseUrl) {
   // Then mark as downloaded
   state.downloadedUrls.add(baseUrl);
   state.fileCount++;
+  persistState();
 
   // Ack the content script so its manifest-driven scrub loop can advance.
   if (state.tabId) {
@@ -639,8 +741,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       state.expectedDuration = message.expectedDuration || "";
       state.spineData = [];
       state.spineByPartId = {};
+      state.spineWithTimes = [];
+      state.missingFiles = [];
+      state.capturedRequests = state.capturedRequests.filter((r) => r.tabId !== message.tabId);
 
       console.log("[libby-fetch] Starting download for:", state.bookTitle);
+
+      persistState();
 
       sendResponse({ success: true, kebabTitle: state.kebabTitle });
 
@@ -672,6 +779,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case "STOP_DOWNLOAD":
       state.isDownloading = false;
       console.log("[libby-fetch] Stopping download");
+
+      persistState();
 
       // Clear block rules
       clearBlockRules();
@@ -751,6 +860,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       state.isDownloading = false;
       console.log("[libby-fetch] Scrubbing complete (content finished visiting tracks), total files:", state.fileCount);
 
+      persistState();
+
       // Clear block rules now that we're done
       clearBlockRules();
 
@@ -761,6 +872,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     case "SCRUBBING_PROGRESS":
       state.currentPercent = message.percent;
+      persistState();
       // Forward progress to popup and content script
       notifyProgress();
       sendResponse({ success: true });
@@ -805,6 +917,25 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 // into a future tab that happens to reuse the same tab ID.
 chrome.tabs.onRemoved.addListener((tabId) => {
   clearCapturedRequestsForTab(tabId);
+
+  // If the capture tab closed and we were no longer downloading, clear the
+  // completed-download state so a stale "complete" view doesn't resurface for
+  // an unrelated future book.
+  if (!state.isDownloading && state.tabId === tabId && state.fileCount > 0) {
+    state.fileCount = 0;
+    state.bookTitle = "";
+    state.kebabTitle = "";
+    state.spineData = [];
+    state.spineByPartId = {};
+    state.spineWithTimes = [];
+    state.missingFiles = [];
+    state.downloadedUrls.clear();
+    state.pendingUrls.clear();
+    state.currentPercent = 0;
+    state.expectedDuration = "";
+    state.tabId = null;
+    persistState();
+  }
 });
 
 console.log("[libby-fetch] Background service worker initialized");

@@ -120,9 +120,16 @@ async function init() {
 
   // Get book info from content script
   try {
-    const bookInfo = await chrome.tabs.sendMessage(tab.id, {
-      type: "GET_BOOK_INFO",
-    });
+    const tabId = tab.id;
+    if (tabId == null) {
+      showError("No active tab");
+      return;
+    }
+    const bookInfo = /** @type {{title: string, totalDurationFormatted?: string, expectedFiles: number}} */ (
+      await chrome.tabs.sendMessage(tabId, {
+        type: "GET_BOOK_INFO",
+      })
+    );
 
     const titleEl = $("book-title");
     const durationEl = $("book-duration");
@@ -222,7 +229,7 @@ function showComplete(totalFiles, expectedCount, missingFiles) {
  * @returns {string}
  */
 function getSelectedMode() {
-  const checked = document.querySelector('input[name="mode"]:checked');
+  const checked = /** @type {HTMLInputElement|null} */ (document.querySelector('input[name="mode"]:checked'));
   return checked && checked.value === "skip-through" ? "skip-through" : "listen-along";
 }
 

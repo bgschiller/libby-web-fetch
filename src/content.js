@@ -110,7 +110,7 @@ function getTimeInfo() {
     if (allTimes.length >= 2 && currentSeconds === 0) {
       // First time is usually elapsed, but verify it's not the remaining time
       const firstTime = allTimes[0];
-      const firstTimeSeconds = parseTimeToSeconds(firstTime);
+      const firstTimeSeconds = parseTimeToSeconds(/** @type {string} */ (firstTime));
       // If first time matches remaining, use the pattern before the minus
       if (firstTimeSeconds !== remainingSeconds) {
         currentSeconds = firstTimeSeconds;

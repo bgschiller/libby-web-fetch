@@ -12,7 +12,7 @@ if (bgLogger) {
 
 // Background service worker for Libby audiobook downloads
 
-/** @type {{isDownloading: boolean, mode: string, bookTitle: string, kebabTitle: string, downloadedUrls: Set<string>, pendingUrls: Set<string>, fileCount: number, tabId: number|null, currentPercent: number, expectedDuration: string, nextRuleId: number, spineData: Array<any>, spineByPartId: Object, spineWithTimes: Array<any>, missingFiles: Array<any>, capturedRequests: Array<{tabId: number, url: string, baseUrl: string}>}} */
+/** @type {{isDownloading: boolean, mode: string, bookTitle: string, kebabTitle: string, downloadedUrls: Set<string>, pendingUrls: Set<string>, fileCount: number, tabId: number|null, currentPercent: number, expectedDuration: string, nextRuleId: number, spineData: Array<any>, spineByPartId: {[key: string]: any}, spineWithTimes: Array<any>, missingFiles: Array<any>, capturedRequests: Array<{tabId: number, url: string, baseUrl: string}>}} */
 const state = {
   isDownloading: false,
   mode: "listen-along", // "listen-along" (passive) or "skip-through" (fast)
@@ -102,7 +102,7 @@ function getBaseUrl(url) {
       }
     }
   } catch (e) {
-    console.log("[libby-fetch] Error decoding URL:", e.message);
+    console.log("[libby-fetch] Error decoding URL:", /** @type {Error} */ (e).message);
   }
 
   // Fallback: use the path from the URL
@@ -114,7 +114,7 @@ function getBaseUrl(url) {
 /**
  * Extract the Part suffix from a spine entry's path.
  * e.g. "%7BGUID%7DFmt425-Part01.mp3" -> "Part01.mp3"
- * @param {Object} entry
+ * @param {{path: string}} entry
  * @returns {string}
  */
 function extractPartSuffix(entry) {
@@ -137,10 +137,10 @@ async function blockUrl(baseUrl) {
       addRules: [{
         id: ruleId,
         priority: 1,
-        action: { type: "block" },
+        action: { type: /** @type {chrome.declarativeNetRequest.RuleActionType} */ ("block") },
         condition: {
           urlFilter: baseUrl,
-          resourceTypes: ["media", "xmlhttprequest", "other"]
+          resourceTypes: /** @type {chrome.declarativeNetRequest.ResourceType[]} */ (["media", "xmlhttprequest", "other"])
         }
       }],
       removeRuleIds: []
@@ -272,6 +272,7 @@ function downloadManifest() {
   }
 
   let cumulativeTime = 0;
+  /** @type {Array<{filename: string, startTime: number, duration: number, endTime: number, byteSize: any, bitrate: any, spinePosition: any, path: string, cumulativeStartTime: number}>} */
   const filesWithTimes = [];
   const files = state.spineData.map(entry => {
     const suffix = extractPartSuffix(entry);
@@ -603,8 +604,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }).then(results => {
         let count = 0;
         for (const result of results || []) {
-          if (result?.result > 0) {
-            count = result.result;
+          const n = /** @type {number|undefined} */ (result?.result);
+          if (n !== undefined && n > 0) {
+            count = n;
             break;
           }
         }

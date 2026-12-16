@@ -45,8 +45,8 @@ When you pull new changes, reload the extension in Chrome:
 6. Click **Start Download**
 
 **Listen along** mode:
-- After you start, a reminder appears suggesting you press Play and set 2.0x speed. It clears once playback begins.
-- The extension does not control the player at all — it only listens for (and downloads) each audio part as it's requested.
+- After you start, the popup shows instructions: press Play, set 2.0x speed, and keep the tab open.
+- The extension does not control the player and injects nothing into the page — it only listens for (and downloads) each audio part as it's requested.
 - Keep the tab open for the full length of the book (you can mute the tab to keep it quiet).
 - You'll get exactly the parts you played; if you stop early, the book is a partial download.
 
@@ -139,7 +139,7 @@ pnpm run check
 - **`src/content.js`**:
   - Extracts book info from `window.BIF` (Libby's internal state)
   - In skip-through mode, automates the player (restart, advance 15 seconds)
-  - In listen-along mode, shows only a transient 2.0x reminder (no player control)
+  - In listen-along mode, injects nothing — the popup shows instructions (no player control)
 
 ## Troubleshooting
 

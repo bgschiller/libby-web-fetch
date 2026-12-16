@@ -545,13 +545,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     case "LISTEN_ALONG_STARTED":
       isListenAlong = true;
-      showListenAlongReminder();
       sendResponse({ success: true });
       break;
 
     case "TRACK_DOWNLOADED":
       downloadedParts.add(message.partId);
-      hideListenAlongReminder(); // first capture means playback began
       {
         const trackWaiters = ackWaiters.get(message.partId);
         if (trackWaiters) {
@@ -565,7 +563,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case "STOP_SCRUBBING":
       isListenAlong = false;
       stopScrubbing();
-      hideListenAlongReminder();
       sendResponse({ success: true });
       break;
       
@@ -580,7 +577,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case "DOWNLOAD_COMPLETE":
       stopScrubbing();
       if (!isListenAlong) pausePlayback();
-      hideListenAlongReminder();
       sendResponse({ success: true });
       break;
   }
@@ -599,53 +595,6 @@ function getTotalExpectedFiles() {
       resolve(response?.expectedFiles || 0);
     });
   });
-}
-
-/**
- * Listen-along reminder: shown in listen-along (passive) mode until the first
- * audio part is captured. Suggests the user press Play and set 2x speed, since
- * the extension does not control the player in this mode.
- */
-let listenAlongReminder = /** @type {HTMLElement|null} */ (null);
-
-function showListenAlongReminder() {
-  if (listenAlongReminder) return;
-  listenAlongReminder = document.createElement('div');
-  listenAlongReminder.id = 'libby-fetch-listen-along';
-  listenAlongReminder.innerHTML = `
-    <style>
-      #libby-fetch-listen-along {
-        position: fixed;
-        top: 0;
-        left: 0;
-        right: 0;
-        z-index: 999999;
-        background: linear-gradient(135deg, #1a73e8 0%, #0d47a1 100%);
-        color: white;
-        padding: 12px 20px;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        font-size: 14px;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        box-shadow: 0 2px 10px rgba(0,0,0,0.3);
-      }
-      #libby-fetch-listen-along .lfa-status { font-weight: 500; }
-      #libby-fetch-listen-along .lfa-details { opacity: 0.9; font-size: 13px; }
-    </style>
-    <div>
-      <div class="lfa-status">Listen-along mode active</div>
-      <div class="lfa-details">Press <strong>Play</strong> and set the speed to <strong>2.0x</strong>, then let it run to the end. Keep this tab open for the full length of the book — you can mute the tab to keep listening quiet.</div>
-    </div>
-  `;
-  document.body.appendChild(listenAlongReminder);
-}
-
-function hideListenAlongReminder() {
-  if (listenAlongReminder) {
-    listenAlongReminder.remove();
-    listenAlongReminder = null;
-  }
 }
 
 console.log("[libby-fetch] Content script loaded on", window.location.href);

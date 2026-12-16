@@ -12,6 +12,8 @@ if (popupLogger) {
 let currentKebabTitle = "";
 /** @type {string} */
 let expectedDuration = "";
+/** @type {string} */
+let currentMode = "listen-along";
 
 /**
  * @param {string} str
@@ -75,6 +77,17 @@ function showSection(sectionId) {
   });
 }
 
+/**
+ * Show/hide the listen-along instructions block based on the active mode.
+ * @param {string} mode
+ */
+function updateListenAlongInstructions(mode) {
+  const el = $("listen-along-instructions");
+  if (el) {
+    el.classList.toggle("hidden", mode !== "listen-along");
+  }
+}
+
 async function init() {
   const tab = await getCurrentTab();
 
@@ -89,6 +102,8 @@ async function init() {
   if (status.isDownloading) {
     showSection("progress-section");
     updateProgress(status.fileCount, status.expectedCount || 0);
+    currentMode = status.mode || "listen-along";
+    updateListenAlongInstructions(currentMode);
     currentKebabTitle = status.kebabTitle;
     expectedDuration = status.expectedDuration;
     return;
@@ -237,6 +252,8 @@ async function startDownload() {
     });
 
     if (response.success) {
+      currentMode = mode;
+      updateListenAlongInstructions(mode);
       showSection("progress-section");
       updateProgress(0, 0);
     } else {

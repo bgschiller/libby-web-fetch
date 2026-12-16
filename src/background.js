@@ -120,6 +120,36 @@ function persistState() {
 }
 
 /**
+ * Reset the download state to a clean slate. Used when the user dismisses the
+ * "Download Complete!" view, so a completed download doesn't keep resurfacing
+ * when the popup is reopened or refreshed.
+ */
+function resetDownloadState() {
+  state.isDownloading = false;
+  state.mode = "listen-along";
+  state.bookTitle = "";
+  state.kebabTitle = "";
+  state.downloadedUrls.clear();
+  state.pendingUrls.clear();
+  state.fileCount = 0;
+  state.tabId = null;
+  state.currentPercent = 0;
+  state.expectedDuration = "";
+  state.nextRuleId = 1;
+  state.spineData = [];
+  state.spineByPartId = {};
+  state.spineWithTimes = [];
+  state.missingFiles = [];
+  state.capturedRequests = [];
+
+  clearBlockRules();
+  persistState();
+
+  chrome.action.setBadgeText({ text: "" });
+  console.log("[libby-fetch] Download state reset");
+}
+
+/**
  * Reconcile state.nextRuleId against the rules Chrome has already persisted.
  * DeclarativeNetRequest rules survive service-worker restarts, but
  * state.nextRuleId is in-memory (and may be saved a step behind), so on
@@ -797,6 +827,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         updateBadge();
       }
 
+      sendResponse({ success: true });
+      break;
+
+    case "CLEAR_DOWNLOAD_STATE":
+      resetDownloadState();
       sendResponse({ success: true });
       break;
 

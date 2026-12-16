@@ -337,9 +337,17 @@ document.addEventListener("DOMContentLoaded", () => {
   $("start-btn")?.addEventListener("click", startDownload);
   $("stop-btn")?.addEventListener("click", stopDownload);
   $("download-logs-btn")?.addEventListener("click", downloadLogs);
-  $("new-download-btn")?.addEventListener("click", () => {
+  $("new-download-btn")?.addEventListener("click", async () => {
     currentMissingFiles = [];
-    showSection("setup-section");
+    currentKebabTitle = "";
+    expectedDuration = "";
+    try {
+      await chrome.runtime.sendMessage({ type: "CLEAR_DOWNLOAD_STATE" });
+    } catch (error) {
+      console.error("Failed to clear download state:", error);
+    }
+    // Re-run init to fetch fresh book info and show the setup section.
+    init();
   });
 
   // Update kebab title when folder name changes

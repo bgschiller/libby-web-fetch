@@ -12,9 +12,10 @@ if (bgLogger) {
 
 // Background service worker for Libby audiobook downloads
 
-/** @type {{isDownloading: boolean, bookTitle: string, kebabTitle: string, downloadedUrls: Set<string>, pendingUrls: Set<string>, fileCount: number, tabId: number|null, currentPercent: number, expectedDuration: string, nextRuleId: number, spineData: Array<any>, spineByPartId: Object, spineWithTimes: Array<any>, missingFiles: Array<any>, capturedRequests: Array<{tabId: number, url: string, baseUrl: string}>}} */
+/** @type {{isDownloading: boolean, mode: string, bookTitle: string, kebabTitle: string, downloadedUrls: Set<string>, pendingUrls: Set<string>, fileCount: number, tabId: number|null, currentPercent: number, expectedDuration: string, nextRuleId: number, spineData: Array<any>, spineByPartId: Object, spineWithTimes: Array<any>, missingFiles: Array<any>, capturedRequests: Array<{tabId: number, url: string, baseUrl: string}>}} */
 const state = {
   isDownloading: false,
+  mode: "listen-along", // "listen-along" (passive) or "skip-through" (fast)
   bookTitle: "",
   kebabTitle: "",
   downloadedUrls: new Set(),
@@ -520,6 +521,7 @@ function notifyProgress() {
     type: "DOWNLOAD_PROGRESS",
     fileCount: state.fileCount,
     percent: state.currentPercent,
+    expectedCount: state.spineWithTimes.length,
     isDownloading: state.isDownloading,
   };
 
@@ -534,6 +536,28 @@ function notifyProgress() {
       // Content script might not be ready
     });
   }
+
+  updateBadge();
+}
+
+/**
+ * Update the extension icon badge: spinner-like dot while downloading,
+ * checkmark when complete. No numbers (kept minimal to avoid drawing attention).
+ */
+function updateBadge() {
+  if (state.isDownloading) {
+    chrome.action.setBadgeBackgroundColor({ color: "#1565c0" });
+    chrome.action.setBadgeText({ text: "…" });
+    return;
+  }
+
+  if (state.fileCount > 0) {
+    chrome.action.setBadgeBackgroundColor({ color: "#2e7d32" });
+    chrome.action.setBadgeText({ text: "✓" });
+    return;
+  }
+
+  chrome.action.setBadgeText({ text: "" });
 }
 
 // Handle messages from popup and content script
@@ -601,7 +625,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       bgLogger.clear();
 
       state.isDownloading = true;
+      state.mode = message.mode === "skip-through" ? "skip-through" : "listen-along";
       state.bookTitle = message.bookTitle;
+      chrome.action.setBadgeText({ text: "…" });
       state.kebabTitle = toKebabCase(message.bookTitle);
       state.downloadedUrls.clear();
       state.pendingUrls.clear();
@@ -616,11 +642,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
       sendResponse({ success: true, kebabTitle: state.kebabTitle });
 
-      // Load spine, download manifest, process any pre-start requests, then start scrubbing
+      // Load spine, download manifest, process any pre-start requests.
+      // In listen-along mode, do NOT control the player: we only capture requests
+      // as the user genuinely plays. In skip-through mode, start the scrub loop.
       loadSpineData(message.tabId).then(() => {
         downloadManifest();
         processCapturedRequests(message.tabId);
-        if (state.tabId) {
+        if (state.mode === "skip-through" && state.tabId) {
           chrome.tabs.sendMessage(state.tabId, {
             type: "START_SCRUBBING",
             tracks: buildTrackList(),
@@ -628,6 +656,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               ? state.spineWithTimes[state.spineWithTimes.length - 1].endTime
               : 0,
             downloadedParts: Array.from(state.downloadedUrls),
+          });
+        } else if (state.mode === "listen-along" && state.tabId) {
+          // Show the on-page 2x reminder until the first audio part is captured.
+          chrome.tabs.sendMessage(state.tabId, {
+            type: "LISTEN_ALONG_STARTED",
           });
         }
       });
@@ -646,12 +679,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         chrome.tabs.sendMessage(state.tabId, { type: "STOP_SCRUBBING" });
       }
 
+      // Clear the badge unless we already have files (partial download).
+      if (state.fileCount === 0) {
+        chrome.action.setBadgeText({ text: "" });
+      } else {
+        updateBadge();
+      }
+
       sendResponse({ success: true });
       break;
 
     case "GET_STATUS":
       sendResponse({
         isDownloading: state.isDownloading,
+        mode: state.mode,
         fileCount: state.fileCount,
         percent: state.currentPercent,
         bookTitle: state.bookTitle,

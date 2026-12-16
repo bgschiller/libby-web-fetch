@@ -38,23 +38,32 @@ When you pull new changes, reload the extension in Chrome:
    - **Expected Files**: Number of audio files (parts) in the book
    - **Download Folder Name**: Customize if desired
 
-5. Click **Start Download**
+5. Choose a **download mode**:
+   - **Listen along** (default): you press Play and set 2.0x speed yourself, then listen. The extension only captures each audio part as it plays. Takes as long as the book.
+   - **Skip through**: the extension restarts the audiobook and scrubs through it automatically, grabbing every part quickly.
 
-The extension will:
+6. Click **Start Download**
+
+**Listen along** mode:
+- After you start, a reminder appears suggesting you press Play and set 2.0x speed. It clears once playback begins.
+- The extension does not control the player at all — it only listens for (and downloads) each audio part as it's requested.
+- Keep the tab open for the full length of the book (you can mute the tab to keep it quiet).
+- You'll get exactly the parts you played; if you stop early, the book is a partial download.
+
+**Skip through** mode:
 - Restart the audiobook from the beginning
 - Automatically scrub through the book (advancing 15 seconds at a time)
 - Download each audio file as it's requested
 
 ### Progress Tracking
 
-Progress is shown both in the popup and in a banner at the top of the page:
+Progress is shown in the popup and on the extension icon badge:
 
 ![Popup progress](images/in-progress.png)
 
-The on-page banner lets you close the popup and continue browsing while the download runs. It shows:
+The toolbar badge shows an ellipsis (…) while downloading and a checkmark (✓) when complete. Open the popup for detail:
 - Number of files downloaded vs. expected
-- Percentage through the book
-- A stop button to cancel
+- A stop button to cancel (during download)
 
 ### Downloaded Files
 
@@ -72,9 +81,9 @@ Files are saved to your Downloads folder in a subdirectory named after the book:
 
 The extension works by intercepting the audio file requests that the Libby player makes:
 
-1. **Content Script** (`src/content.js`): Runs on Libby pages, extracts book metadata, and controls the player to scrub through the audiobook
+1. **Content Script** (`src/content.js`): Runs on Libby pages and extracts book metadata. In "skip through" mode it also controls the player to scrub; in "listen along" mode it does not touch the player at all.
 2. **Background Service Worker** (`src/background.js`): Intercepts network requests to audio CDN domains and triggers downloads
-3. **Popup** (`popup.html`, `src/popup.js`): User interface for starting/stopping downloads
+3. **Popup** (`popup.html`, `src/popup.js`): User interface for choosing the mode and starting/stopping downloads
 
 The audio files are served from Overdrive's CDN with signed URLs that don't require additional authentication once you have a valid library loan.
 
@@ -129,8 +138,8 @@ pnpm run check
   - Uses `chrome.declarativeNetRequest` to block duplicate requests
 - **`src/content.js`**:
   - Extracts book info from `window.BIF` (Libby's internal state)
-  - Automates the player (restart, advance 15 seconds)
-  - Displays progress banner on the page
+  - In skip-through mode, automates the player (restart, advance 15 seconds)
+  - In listen-along mode, shows only a transient 2.0x reminder (no player control)
 
 ## Troubleshooting
 
@@ -141,6 +150,7 @@ pnpm run check
 ### Missing files
 - The extension shows expected vs. actual file count
 - Some books may have slightly different counts due to how chapters are split
+- In **listen along** mode, missing files are expected if you stopped early or skipped ahead — rewind and replay from the start, or use **skip through** mode to backfill the whole book
 
 ### Duplicate files
 After download, you can remove duplicates with:

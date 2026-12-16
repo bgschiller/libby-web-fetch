@@ -9,10 +9,8 @@ if (contentLogger) {
 }
 
 let isScrubbing = false;
-/** @type {HTMLElement|null} */
-let progressBanner = null;
-/** @type {number} */
-let totalExpectedFiles = 0;
+/** @type {boolean} */
+let isListenAlong = false;
 /** @type {number} */
 let totalDurationSeconds = 0;
 /** @type {Array<{partId: string, startTime: number, endTime: number}>} */
@@ -455,9 +453,6 @@ async function startScrubbing(tracks, totalDuration, initialDownloaded) {
 
   console.log("[libby-fetch] Starting scrubbing process (manifest-driven),", trackList.length, "tracks,", downloadedParts.size, "already downloaded");
 
-  // Create progress banner on the page
-  createProgressBanner();
-
   // Restart the audiobook from the beginning
   await restartAudiobook();
 
@@ -543,12 +538,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     case "START_SCRUBBING":
+      isListenAlong = false;
       startScrubbing(message.tracks, message.totalDuration, message.downloadedParts);
+      sendResponse({ success: true });
+      break;
+
+    case "LISTEN_ALONG_STARTED":
+      isListenAlong = true;
+      showListenAlongReminder();
       sendResponse({ success: true });
       break;
 
     case "TRACK_DOWNLOADED":
       downloadedParts.add(message.partId);
+      hideListenAlongReminder(); // first capture means playback began
       {
         const trackWaiters = ackWaiters.get(message.partId);
         if (trackWaiters) {
@@ -560,29 +563,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       break;
 
     case "STOP_SCRUBBING":
+      isListenAlong = false;
       stopScrubbing();
-      removeProgressBanner();
+      hideListenAlongReminder();
       sendResponse({ success: true });
       break;
       
     case "DOWNLOAD_PROGRESS":
-      updateProgressBanner(message.fileCount, message.percent || 0);
       if (!message.isDownloading && message.fileCount > 0) {
         stopScrubbing();
-        pausePlayback();
-        showCompleteBanner(message.fileCount);
+        if (!isListenAlong) pausePlayback();
       }
       sendResponse({ success: true });
       break;
 
     case "DOWNLOAD_COMPLETE":
       stopScrubbing();
-      pausePlayback();
-      if (message.missingFiles && message.missingFiles.length > 0) {
-        showCompleteBanner(message.fileCount, message.missingFiles);
-      } else {
-        showCompleteBanner(message.fileCount);
-      }
+      if (!isListenAlong) pausePlayback();
+      hideListenAlongReminder();
       sendResponse({ success: true });
       break;
   }
@@ -604,19 +602,19 @@ function getTotalExpectedFiles() {
 }
 
 /**
- * Create or update the progress banner at the top of the page
+ * Listen-along reminder: shown in listen-along (passive) mode until the first
+ * audio part is captured. Suggests the user press Play and set 2x speed, since
+ * the extension does not control the player in this mode.
  */
-async function createProgressBanner() {
-  if (progressBanner) return;
-  
-  totalExpectedFiles = await getTotalExpectedFiles();
-  console.log("[libby-fetch] Expected files:", totalExpectedFiles);
-  
-  progressBanner = document.createElement('div');
-  progressBanner.id = 'libby-fetch-progress';
-  progressBanner.innerHTML = `
+let listenAlongReminder = /** @type {HTMLElement|null} */ (null);
+
+function showListenAlongReminder() {
+  if (listenAlongReminder) return;
+  listenAlongReminder = document.createElement('div');
+  listenAlongReminder.id = 'libby-fetch-listen-along';
+  listenAlongReminder.innerHTML = `
     <style>
-      #libby-fetch-progress {
+      #libby-fetch-listen-along {
         position: fixed;
         top: 0;
         left: 0;
@@ -632,126 +630,21 @@ async function createProgressBanner() {
         justify-content: space-between;
         box-shadow: 0 2px 10px rgba(0,0,0,0.3);
       }
-      #libby-fetch-progress .lfp-left {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-      }
-      #libby-fetch-progress .lfp-spinner {
-        width: 20px;
-        height: 20px;
-        border: 2px solid rgba(255,255,255,0.3);
-        border-top-color: white;
-        border-radius: 50%;
-        animation: lfp-spin 1s linear infinite;
-      }
-      @keyframes lfp-spin {
-        to { transform: rotate(360deg); }
-      }
-      #libby-fetch-progress .lfp-status {
-        font-weight: 500;
-      }
-      #libby-fetch-progress .lfp-details {
-        opacity: 0.9;
-        font-size: 13px;
-      }
-      #libby-fetch-progress .lfp-stop {
-        background: rgba(255,255,255,0.2);
-        border: 1px solid rgba(255,255,255,0.3);
-        color: white;
-        padding: 6px 16px;
-        border-radius: 4px;
-        cursor: pointer;
-        font-size: 13px;
-        transition: background 0.2s;
-      }
-      #libby-fetch-progress .lfp-stop:hover {
-        background: rgba(255,255,255,0.3);
-      }
-      #libby-fetch-progress.lfp-complete {
-        background: linear-gradient(135deg, #2e7d32 0%, #1b5e20 100%);
-      }
+      #libby-fetch-listen-along .lfa-status { font-weight: 500; }
+      #libby-fetch-listen-along .lfa-details { opacity: 0.9; font-size: 13px; }
     </style>
-    <div class="lfp-left">
-      <div class="lfp-spinner"></div>
-      <div>
-        <div class="lfp-status">Downloading audiobook...</div>
-        <div class="lfp-details">
-          <span class="lfp-files">0</span> files
-          <span class="lfp-expected">${totalExpectedFiles > 0 ? ` / ${totalExpectedFiles} expected` : ''}</span>
-          · <span class="lfp-percent">0%</span> through book
-        </div>
-      </div>
+    <div>
+      <div class="lfa-status">Listen-along mode active</div>
+      <div class="lfa-details">Press <strong>Play</strong> and set the speed to <strong>2.0x</strong>, then let it run to the end. Keep this tab open for the full length of the book — you can mute the tab to keep listening quiet.</div>
     </div>
-    <button class="lfp-stop">Stop</button>
   `;
-  
-  document.body.appendChild(progressBanner);
-  
-  // Add stop button handler
-  progressBanner.querySelector('.lfp-stop')?.addEventListener('click', () => {
-    chrome.runtime.sendMessage({ type: "STOP_DOWNLOAD" });
-    removeProgressBanner();
-  });
+  document.body.appendChild(listenAlongReminder);
 }
 
-/**
- * Update the progress banner
- * @param {number} fileCount
- * @param {number} percent
- */
-function updateProgressBanner(fileCount, percent) {
-  if (!progressBanner) return;
-  
-  const filesEl = progressBanner.querySelector('.lfp-files');
-  const percentEl = progressBanner.querySelector('.lfp-percent');
-  
-  if (filesEl) filesEl.textContent = String(fileCount);
-  if (percentEl) percentEl.textContent = Math.round(percent * 100) + '%';
-}
-
-/**
- * Show completion state in the banner
- * @param {number} fileCount
- * @param {Array<{filename: string}>} [missingFiles]
- */
-function showCompleteBanner(fileCount, missingFiles) {
-  if (!progressBanner) return;
-  
-  progressBanner.classList.add('lfp-complete');
-  
-  const spinner = progressBanner.querySelector('.lfp-spinner');
-  if (spinner) spinner.style.display = 'none';
-  
-  const statusEl = progressBanner.querySelector('.lfp-status');
-  if (statusEl) {
-    const expectedNote = totalExpectedFiles > 0 && fileCount !== totalExpectedFiles
-      ? ` (expected ${totalExpectedFiles})`
-      : '';
-    if (missingFiles && missingFiles.length > 0) {
-      statusEl.textContent = `Download complete — ${missingFiles.length} file(s) missing ${expectedNote}`;
-    } else {
-      statusEl.textContent = `Download complete! ${fileCount} files${expectedNote}`;
-    }
-  }
-  
-  const detailsEl = progressBanner.querySelector('.lfp-details');
-  if (detailsEl) detailsEl.style.display = 'none';
-  
-  const stopBtn = progressBanner.querySelector('.lfp-stop');
-  if (stopBtn) {
-    stopBtn.textContent = 'Dismiss';
-    stopBtn.addEventListener('click', removeProgressBanner);
-  }
-}
-
-/**
- * Remove the progress banner
- */
-function removeProgressBanner() {
-  if (progressBanner) {
-    progressBanner.remove();
-    progressBanner = null;
+function hideListenAlongReminder() {
+  if (listenAlongReminder) {
+    listenAlongReminder.remove();
+    listenAlongReminder = null;
   }
 }
 

@@ -29,6 +29,68 @@
       margin-bottom: 12px;
     }
 
+    .mode-row {
+      margin-bottom: 16px;
+      padding: 12px;
+      background: #f5f8ff;
+      border-radius: 8px;
+    }
+
+    .mode-label {
+      font-size: 12px;
+      color: #666;
+      margin-bottom: 8px;
+      font-weight: 500;
+    }
+
+    .mode-option {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 6px;
+      cursor: pointer;
+    }
+
+    .mode-option input[type="radio"] {
+      margin: 0;
+      cursor: pointer;
+    }
+
+    .mode-option .tip {
+      position: relative;
+      display: inline-block;
+      width: 16px;
+      height: 16px;
+      line-height: 16px;
+      text-align: center;
+      border-radius: 50%;
+      background: #1a73e8;
+      color: white;
+      font-size: 11px;
+      cursor: help;
+    }
+
+    .mode-option .tip .tip-text {
+      visibility: hidden;
+      position: absolute;
+      left: 24px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 240px;
+      background: #333;
+      color: #fff;
+      padding: 8px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      line-height: 1.4;
+      z-index: 10;
+      white-space: normal;
+    }
+
+    .mode-option .tip:hover .tip-text {
+      visibility: visible;
+    }
+
     .info-label {
       font-size: 12px;
       color: #666;
@@ -208,6 +270,24 @@
       <div class="info-value" id="expected-files">--</div>
     </div>
 
+    <div class="mode-row">
+      <div class="mode-label">Download mode</div>
+      <label class="mode-option">
+        <input type="radio" name="mode" value="listen-along" checked>
+        <span>Listen along</span>
+        <span class="tip">?
+          <span class="tip-text">You press Play and set 2.0x speed yourself, then listen. The extension only captures the audio as it plays. Takes as long as the book.</span>
+        </span>
+      </label>
+      <label class="mode-option">
+        <input type="radio" name="mode" value="skip-through">
+        <span>Skip through</span>
+        <span class="tip">?
+          <span class="tip-text">The extension scrubs through the book automatically to grab every part fast. Faster, but easier to detect as non-human behavior.</span>
+        </span>
+      </label>
+    </div>
+
     <div class="info-row">
       <div class="info-label">Download Folder Name</div>
       <input type="text" id="folder-name" placeholder="book-title">
@@ -223,11 +303,11 @@
       <span class="stat-value" id="file-count">0</span>
     </div>
     <div class="stat">
-      <span class="stat-label">Book Progress</span>
-      <span class="stat-value" id="book-progress">0%</span>
+      <span class="stat-label">Expected Files</span>
+      <span class="stat-value" id="expected-count">--</span>
     </div>
     <p style="font-size: 11px; color: #666; margin-top: 12px;">
-      Progress is also shown on the page. You can close this popup.
+      You can close this popup — progress is shown on the extension icon badge.
     </p>
     <button id="stop-btn" class="danger">Stop Download</button>
   </div>

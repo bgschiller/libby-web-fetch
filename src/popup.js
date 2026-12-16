@@ -88,7 +88,7 @@ async function init() {
 
   if (status.isDownloading) {
     showSection("progress-section");
-    updateProgress(status.fileCount, status.percent || 0);
+    updateProgress(status.fileCount, status.expectedCount || 0);
     currentKebabTitle = status.kebabTitle;
     expectedDuration = status.expectedDuration;
     return;
@@ -146,18 +146,18 @@ async function init() {
 
 /**
  * @param {number} fileCount
- * @param {number} percent
+ * @param {number} expectedCount
  */
-function updateProgress(fileCount, percent) {
+function updateProgress(fileCount, expectedCount) {
   const fileCountEl = $("file-count");
-  const progressEl = $("book-progress");
+  const expectedCountEl = $("expected-count");
 
   if (fileCountEl) {
     fileCountEl.textContent = String(fileCount);
   }
 
-  if (progressEl) {
-    progressEl.textContent = Math.round(percent * 100) + "%";
+  if (expectedCountEl) {
+    expectedCountEl.textContent = expectedCount && expectedCount > 0 ? String(expectedCount) : "--";
   }
 }
 
@@ -203,6 +203,14 @@ function showComplete(totalFiles, expectedCount, missingFiles) {
   }
 }
 
+/**
+ * @returns {string}
+ */
+function getSelectedMode() {
+  const checked = document.querySelector('input[name="mode"]:checked');
+  return checked && checked.value === "skip-through" ? "skip-through" : "listen-along";
+}
+
 async function startDownload() {
   hideError();
 
@@ -215,6 +223,7 @@ async function startDownload() {
   const folderInput = /** @type {HTMLInputElement|null} */ ($("folder-name"));
   
   const bookTitle = folderInput?.value || "audiobook";
+  const mode = getSelectedMode();
   
   currentKebabTitle = bookTitle;
 
@@ -224,6 +233,7 @@ async function startDownload() {
       bookTitle,
       tabId: tab.id,
       expectedDuration,
+      mode,
     });
 
     if (response.success) {
@@ -284,10 +294,10 @@ chrome.runtime.onMessage.addListener((message) => {
       // DOWNLOAD_COMPLETE is the newer, richer one. Both may fire, so
       // DOWNLOAD_COMPLETE takes precedence for the final state.
       if (!message.missingFiles) {
-        showComplete(message.fileCount);
+        showComplete(message.fileCount, message.expectedCount);
       }
     } else if (message.isDownloading || message.fileCount >= 0) {
-      updateProgress(message.fileCount, message.percent || 0);
+      updateProgress(message.fileCount, message.expectedCount || 0);
     }
   }
 
